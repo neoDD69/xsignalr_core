@@ -45,3 +45,14 @@
 ## 1.1.2
 
 - Updated packages
+
+## 2.0.0
+
+- **BREAKING**: il package è ora Flutter-only. Aggiunta la dipendenza da
+  `flutter` e alzato l'SDK a `>=3.4.0 <4.0.0`, in linea con XFramework.
+  Non è più utilizzabile da codice Dart puro (CLI, server).
+- Rimossi i dev_dependencies (`lints`, `test`), `analysis_options.yaml` e
+  la cartella `test/`.
+- Fix: il token restituito dalla `accessTokenFactory` veniva forzato con
+  `token!` pur essendo nullable, con TypeError se la factory ritornava
+  `null`. Ora viene controllato prima dell'uso.
