@@ -1,18 +1,18 @@
 name: xsignalr_core
-description: ASP.NET Core SignalR Client written for Dart that is platform-independent, and can be used on both the command-line and the browser.
+description: ASP.NET Core SignalR Client per Flutter, usato da XFramework.
 version: 1.1.2
 homepage: https://github.com/neoDD69/xsignalr_core
 
 environment:
-  sdk: ^3.2.6
+  sdk: ">=3.4.0 <4.0.0"
+  flutter: ">=1.17.0"
 
 dependencies:
+  flutter:
+    sdk: flutter
+
   http: ^1.2.0
   logging: ^1.2.0
   web_socket_channel: ^3.0.1
   sse_channel: ^0.1.1
   equatable: ^2.0.5
-
-dev_dependencies:
-  lints: ^3.0.0
-  test: ^1.24.4

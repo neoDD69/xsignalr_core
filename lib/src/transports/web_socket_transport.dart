@@ -45,8 +45,8 @@ class WebSocketTransport implements Transport {
     _logging?.call(LogLevel.trace, '(WebSockets transport) Connecting.');
 
     if (_accessTokenFactory != null) {
-      final token = await _accessTokenFactory!();
-      if (token!.isNotEmpty) {
+      final token = await _accessTokenFactory();
+      if (token != null && token.isNotEmpty) {
         final encodedToken = Uri.encodeComponent(token);
         url = '${url!}${url.contains('?') ? '&' : '?'}access_token=$encodedToken';
       }
