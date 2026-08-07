@@ -1,6 +1,6 @@
 name: xsignalr_core
 description: ASP.NET Core SignalR Client per Flutter, usato da XFramework.
-version: 2.0.0
+version: 2.1.0
 homepage: https://github.com/neoDD69/xsignalr_core
 
 environment:

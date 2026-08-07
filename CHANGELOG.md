@@ -56,3 +56,30 @@
 - Fix: il token restituito dalla `accessTokenFactory` veniva forzato con
   `token!` pur essendo nullable, con TypeError se la factory ritornava
   `null`. Ora viene controllato prima dell'uso.
+
+## 2.1.0
+
+Tema unico: **la connessione zombie**, cioè lo stato che dice `connected` mentre
+sotto non c'è più nessun canale. Sul web è la norma quando il browser congela la
+scheda (Back-Forward Cache, freeze del Page Lifecycle), il server viene riavviato
+o la rete cambia: l'app smette di ricevere e nessuno lancia un errore.
+
+- **Fix (causa radice)**: `WebSocketTransport.connect()` non aspettava che il
+  socket si aprisse davvero. `WebSocketChannel.connect()` restituisce un canale
+  ancora in CONNECTING, quindi il transport dichiarava avviato anche ciò che non
+  si sarebbe mai aperto: la connessione passava a `connected` e ci restava per
+  sempre, il fallback sugli altri transport non scattava mai, e l'errore di
+  apertura - appeso al completer di `ready` che nessuno ascoltava - finiva in
+  console come "Uncaught Error" all'insaputa del client. Ora si attende `ready`
+  con un timeout (`WebSocketTransport.openTimeout`, default 15s).
+- **Fix**: l'`onError` dello stream del socket si limitava a loggare; un errore
+  del trasporto non chiudeva più niente e non arrivava a chi stava sopra. Ora
+  chiude il transport, che notifica `HttpConnection` una volta sola (chiusura
+  idempotente) e senza far uscire eccezioni dall'handler dello stream.
+- **Nuovo**: `HubConnectionWatchdog` - riapertura infinita con backoff, controllo
+  periodico, e soprattutto un **probe di liveness** che non guarda `state` ma fa
+  un round-trip vero sull'hub (`invoke`): qualsiasi risposta, anche l'errore
+  "metodo inesistente", dimostra che il canale è vivo; solo il silenzio no.
+- **Nuovo**: hook di ciclo di vita della pagina (import condizionale, sul web
+  `visible`/`focus`/`online`/`pageshow`/`resume`). Il ritorno da un congelamento
+  non viene verificato ma riaperto d'ufficio: lì il socket è morto per certo.
