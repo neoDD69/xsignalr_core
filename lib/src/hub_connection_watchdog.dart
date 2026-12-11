@@ -46,6 +46,10 @@ class HubConnectionWatchdog {
   /// Tetto del backoff fra due tentativi di riapertura.
   final int maxBackoffSeconds;
 
+  /// Oltre questo tempo in connecting/reconnecting/disconnecting lo stato si considera bloccato. Deve stare
+  /// sopra il giro del reconnect automatico (~47s con la policy del Kernel) e il timeout della negotiate.
+  final Duration maxTransitorio;
+
   final void Function(String message)? _log;
 
   Timer? _timer;
@@ -63,6 +67,7 @@ class HubConnectionWatchdog {
     required this.stopTimeout,
     required this.probeMethod,
     required this.maxBackoffSeconds,
+    required this.maxTransitorio,
     required void Function(String message)? log,
   }) : _log = log;
 
@@ -77,6 +82,7 @@ class HubConnectionWatchdog {
     Duration stopTimeout = const Duration(seconds: 5),
     String probeMethod = 'Ping',
     int maxBackoffSeconds = 30,
+    Duration maxTransitorio = const Duration(minutes: 2),
     void Function(String message)? log,
   }) {
     final watchdog = HubConnectionWatchdog._(
@@ -88,6 +94,7 @@ class HubConnectionWatchdog {
       stopTimeout: stopTimeout,
       probeMethod: probeMethod,
       maxBackoffSeconds: maxBackoffSeconds,
+      maxTransitorio: maxTransitorio,
       log: log,
     );
     watchdog._start();
@@ -124,8 +131,23 @@ class HubConnectionWatchdog {
     } else if (stato == HubConnectionState.connected) {
       _probe(reason);
     }
-    // connecting/reconnecting: sta gia' lavorando per conto suo, lasciarlo in pace.
+    // connecting/reconnecting/disconnecting: sta gia' lavorando per conto suo, lasciarlo in pace - ma non
+    // per sempre. david 11/12/2026	Un tentativo appeso (negotiate senza risposta, stop che non chiude) lascia
+    // lo stato fermo li' e nessuno ne esce: oltre [maxTransitorio] lo si tratta come morto.
+    if (stato == HubConnectionState.connected || stato == HubConnectionState.disconnected) {
+      _transitorioDal = null;
+    } else if (!_reconnecting) {
+      final dal = _transitorioDal ??= DateTime.now();
+      if (DateTime.now().difference(dal) > maxTransitorio) {
+        _transitorioDal = null;
+        _write('$name: fermo in $stato da oltre ${maxTransitorio.inSeconds}s ($reason)');
+        forceReconnect('stato bloccato');
+      }
+    }
   }
+
+  /// Da quando lo stato e' uno di quelli di passaggio (connecting/reconnecting/disconnecting).
+  DateTime? _transitorioDal;
 
   /// La prova di vita: un round-trip vero verso l'hub.
   Future<void> _probe(String reason) async {
@@ -136,8 +158,15 @@ class HubConnectionWatchdog {
     } on TimeoutException {
       _write('$name: nessuna risposta in ${probeTimeout.inSeconds}s con state=${connection.state} => connessione zombie ($reason)');
       await forceReconnect('probe muto');
-    } catch (_) {
-      // Risposta arrivata, anche se di errore: il canale e' vivo e non c'e' niente da fare.
+    } on HubServerException {
+      // Risposta arrivata dal server, anche se di errore (p.es. metodo inesistente): il canale e' vivo.
+    } catch (e) {
+      // david 11/12/2026	Un errore LOCALE non e' una risposta: e' il probe che non e' nemmeno partito
+      //   ("Cannot send data…", invocazione cancellata perche' la connessione sotto e' chiusa). Prima
+      //   valeva come prova di vita: al deploy delle 13:12 l'hub di XTG diceva 'connected' con il
+      //   trasporto chiuso, il probe falliva in locale ogni 30s e il watchdog non ha mai detto niente.
+      _write('$name: il probe non e\' arrivato al server con state=${connection.state} ($e)');
+      await forceReconnect('probe fallito in locale');
     } finally {
       _probing = false;
     }

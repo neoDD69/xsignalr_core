@@ -29,6 +29,18 @@ enum HubConnectionState {
   reconnecting
 }
 
+/// Errore RESTITUITO DAL SERVER per un'invocazione (completion con `error`): il messaggio è andato e
+/// tornato. Va distinto dagli errori locali (invio fallito, connessione chiusa sotto), che dicono
+/// l'opposto: [HubConnectionWatchdog] prende solo questo per prova di vita.
+class HubServerException implements Exception {
+  HubServerException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'Exception: $message';
+}
+
 /// Represents a connection to a SignalR Hub.
 class HubConnection {
   final dynamic _cachedPingMessage;
@@ -304,7 +316,20 @@ class HubConnection {
     // The onclose callback will transition the HubConnection
     // to the disconnected state if need be before HttpConnection.stop()
     // completes.
-    return _connection!.stop(exception: exception);
+    await _connection!.stop(exception: exception);
+
+    // david 11/12/2026	Se la HttpConnection era GIÀ disconnected, stop() esce subito senza chiamare
+    //   onclose: nessuno porta più l'hub fuori da 'disconnecting', e da lì non si riparte (start() vuole
+    //   'disconnected', stop() lo ignora). Al deploy dell'API delle 13:12 l'hub di XTG è rimasto così,
+    //   muto, finché la pagina non è stata ricaricata.
+    if (_connectionState == HubConnectionState.disconnecting) {
+      _logger(LogLevel.warning, 'HubConnection ancora in disconnecting dopo lo stop del trasporto: chiusura forzata.');
+      if (_connectionStarted) {
+        _completeClose(exception: exception);
+      } else {
+        _connectionState = HubConnectionState.disconnected;
+      }
+    }
   }
 
   /// Invokes a hub method on the server using the specified name and
@@ -628,7 +653,7 @@ class HubConnection {
         if (invocationEvent.type == MessageType.completion) {
           if (invocationEvent is CompletionMessage) {
             if (invocationEvent.error != null) {
-              p.completeError(Exception(invocationEvent.error));
+              p.completeError(HubServerException(invocationEvent.error.toString()));
             } else {
               p.complete(invocationEvent.result);
             }

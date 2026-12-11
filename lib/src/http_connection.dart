@@ -77,6 +77,9 @@ extension AvailableTransportExtensions on AvailableTransport {
 const maxRedirects = 100;
 
 class HttpConnection implements Connection {
+  /// Tetto della POST di negotiate: oltre, il tentativo fallisce e il ciclo di riconnessione va avanti.
+  static Duration negotiateTimeout = const Duration(seconds: 20);
+
   ConnectionState? _connectionState;
   late bool _connectionStarted;
   final http.BaseClient? _client;
@@ -444,7 +447,12 @@ class HttpConnection implements Connection {
     headers['Content-Type'] = 'text/plain;charset=UTF-8';
 
     try {
-      final response = await _client!.post(Uri.parse(negotiateUrl), headers: Map<String, String>.from(headers));
+      // david 11/12/2026	Senza timeout una negotiate che il server non chiude (API in riavvio) tiene
+      //   appeso il tentativo di riconnessione per sempre, e l'hub resta in 'reconnecting'.
+      final response = await _client!.post(Uri.parse(negotiateUrl), headers: Map<String, String>.from(headers)).timeout(
+            negotiateTimeout,
+            onTimeout: () => throw Exception('negotiate senza risposta in ${negotiateTimeout.inSeconds}s: $negotiateUrl'),
+          );
 
       if (response.statusCode != 200) {
         return Future.error(Exception(
